@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Portfolio Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500;600;700&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="dashboard-page">
+    <nav class="navbar">
+        <div class="nav-container">
+            <div class="nav-brand">
+                <svg width="40" height="40" viewBox="0 0 50 50" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <rect width="50" height="50" rx="12" fill="url(#gold-gradient)"/>
+                    <path d="M25 15L35 25L25 35L15 25L25 15Z" fill="white" fill-opacity="0.9"/>
+                    <defs>
+                        <linearGradient id="gold-gradient" x1="0" y1="0" x2="50" y2="50">
+                            <stop offset="0%" stop-color="#D4AF37"/>
+                            <stop offset="100%" stop-color="#AA8A2E"/>
+                        </linearGradient>
+                    </defs>
+                </svg>
+                <span>PORTFOLIO</span>
+            </div>
+            <div class="nav-user">
+                <span class="user-greeting">{{ current_user.username }}</span>
+                <a href="{{ url_for('logout') }}" class="btn-logout">Sign Out</a>
+            </div>
+        </div>
+    </nav>
+
+    <div class="dashboard-container">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div class="alert alert-{{ category }}">{{ message }}</div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        <header class="dashboard-header">
+            <div>
+                <h1>Portfolio Overview</h1>
+                <p class="header-subtitle">Your wealth at a glance</p>
+            </div>
+            <button class="btn-primary" onclick="openAddModal()">+ Add Holding</button>
+        </header>
+
+        <!-- Top Stats Bar -->
+        <div class="top-stats-bar">
+            <div class="stat-item">
+                <span class="stat-label">Invested</span>
+                <span class="stat-value">${{ "%.1fk"|format(total_cost / 1000) }}</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Market Value</span>
+                <span class="stat-value">${{ "%.1fk"|format(total_value / 1000) }}</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Cash</span>
+                <span class="stat-value">$0.0</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Portfolio Value</span>
+                <span class="stat-value">${{ "%.1fk"|format(total_value / 1000) }}</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Dividend</span>
+                <span class="stat-value">${{ "%.1fk"|format(total_dividends / 1000) }}</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Yield</span>
+                <span class="stat-value">{{ "%.2f"|format(portfolio_yield) }}%</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Gain</span>
+                <span class="stat-value {% if total_gain_loss >= 0 %}positive{% else %}negative{% endif %}">
+                    ${{ "%.1fk"|format(total_gain_loss / 1000) }}
+                </span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Gain Percent</span>
+                <span class="stat-value {% if total_gain_loss_pct >= 0 %}positive{% else %}negative{% endif %}">
+                    {{ "%.2f"|format(total_gain_loss_pct) }}%
+                </span>
+            </div>
+        </div>
+
+        <!-- Charts Section -->
+        {% if portfolio %}
+        <div class="charts-grid-full">
+            <div class="chart-card-wide">
+                <div class="chart-header">
+                    <h3>Portfolio Performance</h3>
+                    <div class="time-period-selector">
+                        <button class="period-btn active" data-period="week">1W</button>
+                        <button class="period-btn" data-period="month">1M</button>
+                        <button class="period-btn" data-period="year">1Y</button>
+                        <button class="period-btn" data-period="all">ALL</button>
+                    </div>
+                </div>
+                <canvas id="performanceChart"></canvas>
+            </div>
+            
+            <div class="chart-card">
+                <h3>Portfolio Allocation</h3>
+                <canvas id="allocationChart"></canvas>
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- Detailed Holdings Table -->
+        <div class="holdings-section">
+            <h2>Your Holdings</h2>
+            
+            {% if portfolio %}
+            <div class="holdings-table-container">
+                <table class="holdings-table">
+                    <thead>
+                        <tr>
+                            <th>Symbol</th>
+                            <th>P/E</th>
+                            <th>52W Low</th>
+                            <th>Price</th>
+                            <th>Unit Cost</th>
+                            <th>52W High</th>
+                            <th>Market Value</th>
+                            <th>Gain</th>
+                            <th>Gain %</th>
+                            <th>Dividend</th>
+                            <th>Yield</th>
+                            <th>Last Change</th>
+                            <th>Last Change %</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for holding in portfolio %}
+                        <tr>
+                            <td class="symbol">{{ holding.symbol }}</td>
+                            <td>{{ holding.pe_ratio if holding.pe_ratio != 'N/A' else '-' }}</td>
+                            <td>${{ "%.2f"|format(holding.week_52_low) }}</td>
+                            <td class="current-price">${{ "%.2f"|format(holding.current_price) }}</td>
+                            <td>${{ "%.2f"|format(holding.avg_price) }}</td>
+                            <td>${{ "%.2f"|format(holding.week_52_high) }}</td>
+                            <td class="value">${{ "%.2f"|format(holding.current_value) }}</td>
+                            <td class="{% if holding.gain_loss >= 0 %}positive{% else %}negative{% endif %}">
+                                ${{ "%.2f"|format(holding.gain_loss) }}
+                            </td>
+                            <td class="{% if holding.gain_loss_pct >= 0 %}positive{% else %}negative{% endif %}">
+                                {{ "%.2f"|format(holding.gain_loss_pct) }}%
+                            </td>
+                            <td>${{ "%.2f"|format(holding.current_value * (holding.dividend_yield / 100) if holding.dividend_yield else 0) }}</td>
+                            <td>{{ "%.2f"|format(holding.dividend_yield) }}%</td>
+                            <td class="{% if holding.day_change >= 0 %}positive{% else %}negative{% endif %}">
+                                ${{ "%.2f"|format(holding.day_change) }}
+                            </td>
+                            <td class="{% if holding.day_change_pct >= 0 %}positive{% else %}negative{% endif %}">
+                                {{ "%.2f"|format(holding.day_change_pct) }}%
+                            </td>
+                            <td>
+                                <form method="POST" action="{{ url_for('delete_holding', symbol=holding.symbol) }}" 
+                                      style="display:inline;" onsubmit="return confirm('Remove this holding?');">
+                                    <button type="submit" class="btn-delete">Remove</button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Recent Transactions -->
+            <div class="transactions-section">
+                <h3>Recent Transactions</h3>
+                <table class="transactions-table">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Symbol</th>
+                            <th>Type</th>
+                            <th>Amount</th>
+                            <th>Shares</th>
+                            <th>Price</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for transaction in transactions %}
+                        <tr>
+                            <td>{{ transaction.transaction_date[:10] }}</td>
+                            <td class="symbol">{{ transaction.symbol }}</td>
+                            <td>
+                                <span class="badge {% if transaction.transaction_type == 'BUY' %}badge-buy{% else %}badge-sell{% endif %}">
+                                    {{ transaction.transaction_type }}
+                                </span>
+                            </td>
+                            <td>${{ "%.2f"|format(transaction.shares * transaction.price) }}</td>
+                            <td>{{ "%.2f"|format(transaction.shares) }}</td>
+                            <td>${{ "%.2f"|format(transaction.price) }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            {% else %}
+            <div class="empty-state">
+                <div class="empty-icon">📊</div>
+                <h3>No Holdings Yet</h3>
+                <p>Start building your portfolio by adding your first holding</p>
+                <button class="btn-primary" onclick="openAddModal()">Add Your First Holding</button>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Add Holding Modal -->
+    <div id="addModal" class="modal">
+        <div class="modal-content">
+            <span class="modal-close" onclick="closeAddModal()">&times;</span>
+            <h2>Add New Holding</h2>
+            <form method="POST" action="{{ url_for('add_holding') }}" class="modal-form">
+                <div class="form-group">
+                    <label for="symbol">Stock Symbol</label>
+                    <input type="text" id="symbol" name="symbol" required 
+                           placeholder="e.g., AAPL, GOOGL" style="text-transform: uppercase;">
+                </div>
+                
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="shares">Number of Shares</label>
+                        <input type="number" id="shares" name="shares" step="0.01" required 
+                               placeholder="0.00">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="purchase_price">Purchase Price</label>
+                        <input type="number" id="purchase_price" name="purchase_price" step="0.01" required 
+                               placeholder="0.00">
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label for="purchase_date">Purchase Date</label>
+                    <input type="date" id="purchase_date" name="purchase_date" required>
+                </div>
+                
+                <button type="submit" class="btn-primary">Add Holding</button>
+            </form>
+        </div>
+    </div>
+    <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+    
+    {% if portfolio %}
+    <div id="chartData" 
+         data-labels='{{ chart_labels|safe }}' 
+         data-values='{{ chart_values|safe }}'
+         data-total-cost="{{ total_cost }}"
+         data-total-value="{{ total_value }}"
+         style="display:none;">
+    </div>
+    
+    <script>
+        // Get chart data
+        const chartDataEl = document.getElementById('chartData');
+        const chartLabels = JSON.parse(chartDataEl.dataset.labels);
+        const chartValues = JSON.parse(chartDataEl.dataset.values);
+        const totalCost = parseFloat(chartDataEl.dataset.totalCost);
+        const totalValue = parseFloat(chartDataEl.dataset.totalValue);
+        
+        // Allocation Pie Chart
+        const ctxAllocation = document.getElementById('allocationChart').getContext('2d');
+        const allocationChart = new Chart(ctxAllocation, {
+            type: 'doughnut',
+            data: {
+                labels: chartLabels,
+                datasets: [{
+                    data: chartValues,
+                    backgroundColor: [
+                        '#3B82F6', '#D4AF37', '#EF4444', '#10B981', 
+                        '#8B5CF6', '#F59E0B', '#EC4899', '#14B8A6'
+                    ],
+                    borderWidth: 0
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: 'bottom',
+                        labels: {
+                            color: '#E8E8E8',
+                            font: { family: 'Montserrat', size: 11 },
+                            padding: 12,
+                            generateLabels: function(chart) {
+                                const data = chart.data;
+                                const total = data.datasets[0].data.reduce((a, b) => a + b, 0);
+                                return data.labels.map((label, i) => {
+                                    const value = data.datasets[0].data[i];
+                                    const percent = ((value / total) * 100).toFixed(1);
+                                    return {
+                                        text: label + ' (' + percent + '%)',
+                                        fillStyle: data.datasets[0].backgroundColor[i],
+                                        hidden: false,
+                                        index: i
+                                    };
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        
+        
+        // Performance Line Chart
+        const ctxPerformance = document.getElementById('performanceChart').getContext('2d');
+        
+        // Initial data (1 week)
+        fetch('/api/performance/week')
+            .then(response => response.json())
+            .then(data => {
+                performanceChartInstance = new Chart(ctxPerformance, {
+                    type: 'line',
+                    data: {
+                        labels: data.labels,
+                        datasets: [
+                            {
+                                label: 'Invested',
+                                data: data.invested,
+                                borderColor: '#3B82F6',
+                                backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                                borderWidth: 2,
+                                fill: false,
+                                tension: 0.4
+                            },
+                            {
+                                label: 'Portfolio Value',
+                                data: data.portfolio,
+                                borderColor: '#EF4444',
+                                backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                                borderWidth: 2,
+                                fill: false,
+                                tension: 0.4
+                            },
+                            {
+                                label: 'Gain',
+                                data: data.gain,
+                                borderColor: '#10B981',
+                                backgroundColor: 'rgba(16, 185, 129, 0.2)',
+                                borderWidth: 2,
+                                fill: true,
+                                tension: 0.4
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: {
+                                display: true,
+                                position: 'top',
+                                labels: {
+                                    color: '#E8E8E8',
+                                    font: { family: 'Montserrat', size: 11 }
+                                }
+                            }
+                        },
+                        scales: {
+                            x: {
+                                grid: { color: 'rgba(255, 255, 255, 0.05)' },
+                                ticks: { color: '#9CA3AF', font: { size: 10 } }
+                            },
+                            y: {
+                                grid: { color: 'rgba(255, 255, 255, 0.05)' },
+                                ticks: { 
+                                    color: '#9CA3AF',
+                                    font: { size: 10 },
+                                    callback: function(value) {
+                                        return '$' + (value / 1000).toFixed(1) + 'k';
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+            });
+    </script>
+    {% endif %}
+</body>
+</html>
